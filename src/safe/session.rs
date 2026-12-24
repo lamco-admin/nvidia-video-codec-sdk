@@ -184,6 +184,7 @@ impl Session {
                 "The provided codec specific params must match the codec used"
             );
         }
+        let mut qp_delta_map = params.qp_delta_map.clone();
         let mut encode_pic_params = NV_ENC_PIC_PARAMS {
             version: NV_ENC_PIC_PARAMS_VER,
             inputWidth: self.width,
@@ -201,6 +202,11 @@ impl Session {
             encodePicFlags: params.encode_pic_flags,
             ..Default::default()
         };
+        if let Some(map) = qp_delta_map.as_mut() {
+            // The driver reads the map during the call, which `qp_delta_map` outlives.
+            encode_pic_params.qpDeltaMap = map.as_mut_ptr();
+            encode_pic_params.qpDeltaMapSize = u32::try_from(map.len()).unwrap_or(u32::MAX);
+        }
         unsafe { (ENCODE_API.encode_picture)(self.encoder.ptr, &mut encode_pic_params) }
             .result(&self.encoder)
     }
@@ -267,6 +273,11 @@ pub struct EncodePictureParams {
     /// force the frame to be an IDR, or `NV_ENC_PIC_FLAG_OUTPUT_SPSPPS` to repeat
     /// the sequence/picture parameter sets in-band.
     pub encode_pic_flags: u32,
+    /// A per-macroblock QP delta map (`qpDeltaMap`, one `i8` per macroblock in raster order,
+    /// 16x16 for H.264), added to the QP rate control picks for the macroblock. Needs
+    /// `qpMapMode` set to `NV_ENC_QP_MAP_DELTA` in the encode config, at session start or by
+    /// reconfigure. `None` leaves the picture as rate control codes it.
+    pub qp_delta_map: Option<Vec<i8>>,
 }
 
 impl Default for EncodePictureParams {
@@ -276,6 +287,7 @@ impl Default for EncodePictureParams {
             picture_type: NV_ENC_PIC_TYPE::NV_ENC_PIC_TYPE_UNKNOWN,
             codec_params: None,
             encode_pic_flags: 0,
+            qp_delta_map: None,
         }
     }
 }

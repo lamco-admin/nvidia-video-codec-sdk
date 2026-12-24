@@ -519,6 +519,7 @@ impl Bitstream<'_> {
             timestamp: lock_bitstream_buffer_params.outputTimeStamp,
             duration: lock_bitstream_buffer_params.outputDuration,
             picture_type: lock_bitstream_buffer_params.pictureType,
+            frame_avg_qp: lock_bitstream_buffer_params.frameAvgQP,
         })
     }
 }
@@ -551,6 +552,7 @@ pub struct BitstreamLock<'a, 'b> {
     timestamp: u64,
     duration: u64,
     picture_type: NV_ENC_PIC_TYPE,
+    frame_avg_qp: u32,
     // TODO: other fields
 }
 
@@ -583,6 +585,13 @@ impl BitstreamLock<'_, '_> {
     #[must_use]
     pub fn picture_type(&self) -> NV_ENC_PIC_TYPE {
         self.picture_type
+    }
+
+    /// The average QP the encoder used for the frame (`frameAvgQP`), 0 where the driver
+    /// doesn't report one.
+    #[must_use]
+    pub fn average_qp(&self) -> u32 {
+        self.frame_avg_qp
     }
 }
 
