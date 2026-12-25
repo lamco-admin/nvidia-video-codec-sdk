@@ -7,7 +7,12 @@
 
 use std::fmt::Debug;
 
-use super::{api::ENCODE_API, encoder::Encoder, result::EncodeError};
+use super::{
+    api::ENCODE_API,
+    driver_version::Tailed,
+    encoder::{stamp_initialize_params, Encoder},
+    result::EncodeError,
+};
 use crate::{
     sys::nvEncodeAPI::{
         GUID,
@@ -207,6 +212,7 @@ impl Session {
             encode_pic_params.qpDeltaMap = map.as_mut_ptr();
             encode_pic_params.qpDeltaMapSize = u32::try_from(map.len()).unwrap_or(u32::MAX);
         }
+        ENCODE_API.version.stamp(&mut encode_pic_params);
         unsafe { (ENCODE_API.encode_picture)(self.encoder.ptr, &mut encode_pic_params) }
             .result(&self.encoder)
     }
@@ -226,7 +232,11 @@ impl Session {
             reInitEncodeParams: *init.as_raw(),
             ..Default::default()
         };
-        unsafe { (ENCODE_API.reconfigure_encoder)(self.encoder.ptr, &mut params) }
+        ENCODE_API.version.stamp(&mut params);
+        // SAFETY: `init` borrows its configuration mutably for as long as it lives.
+        unsafe { stamp_initialize_params(&mut params.reInitEncodeParams) };
+        let mut params = Tailed::new(params);
+        unsafe { (ENCODE_API.reconfigure_encoder)(self.encoder.ptr, params.as_mut_ptr()) }
             .result(&self.encoder)
     }
 
@@ -244,6 +254,7 @@ impl Session {
     /// should retry after a few milliseconds.
     pub fn end_of_stream(&self) -> Result<(), EncodeError> {
         let mut encode_pic_params = NV_ENC_PIC_PARAMS::end_of_stream();
+        ENCODE_API.version.stamp(&mut encode_pic_params);
         unsafe { (ENCODE_API.encode_picture)(self.encoder.ptr, &mut encode_pic_params) }
             .result(&self.encoder)
     }

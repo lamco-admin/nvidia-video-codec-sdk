@@ -6,6 +6,7 @@
 mod api;
 mod buffer;
 mod builders;
+mod driver_version;
 mod encoder;
 mod result;
 mod session;
@@ -20,6 +21,7 @@ pub use buffer::{
     EncoderOutput,
     RegisteredResource,
 };
+pub use driver_version::ApiVersion;
 pub use encoder::{Encoder, EncoderInitParams};
 pub use result::{EncodeError, ErrorKind};
 pub use session::{CodecPictureParams, EncodePictureParams, Session};

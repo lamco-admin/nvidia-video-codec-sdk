@@ -2,17 +2,15 @@
 
 use core::ffi::{c_int, c_void};
 
+use super::driver_version::ApiVersion;
 #[cfg(feature = "dynamic-loading")]
 use self::loader::{NvEncodeAPICreateInstance, NvEncodeAPIGetMaxSupportedVersion};
 #[cfg(not(feature = "dynamic-loading"))]
 use crate::sys::nvEncodeAPI::{NvEncodeAPICreateInstance, NvEncodeAPIGetMaxSupportedVersion};
 use crate::sys::nvEncodeAPI::{
     GUID,
-    NVENCAPI_MAJOR_VERSION,
-    NVENCAPI_MINOR_VERSION,
     NVENCSTATUS,
     NV_ENCODE_API_FUNCTION_LIST,
-    NV_ENCODE_API_FUNCTION_LIST_VER,
     NV_ENC_BUFFER_FORMAT,
     NV_ENC_CAPS_PARAM,
     NV_ENC_CREATE_BITSTREAM_BUFFER,
@@ -43,24 +41,34 @@ use crate::sys::nvEncodeAPI::{
 /// Checks that the NVENC library can be used, without panicking.
 ///
 /// With the `dynamic-loading` feature this tries to open `libnvidia-encode`
-/// (once, the result is cached) and returns why it could not. Without it the
-/// library was linked at build time, so the answer is always `Ok`. Call this
+/// (once, the result is cached) and returns why it could not. Call this
 /// before the first use of [`ENCODE_API`] or [`Encoder`](crate::Encoder): they
-/// panic when the library is missing.
+/// panic when the library is missing or its driver is too old.
 ///
 /// # Errors
 ///
 /// Returns a description of the load failure when the library cannot be opened
-/// or lacks the entry points.
+/// or lacks the entry points, and the driver's version when it is older than 12.1.
 pub fn library_available() -> Result<(), String> {
     #[cfg(feature = "dynamic-loading")]
-    {
-        loader::get().map(|_| ()).map_err(str::to_owned)
-    }
-    #[cfg(not(feature = "dynamic-loading"))]
-    {
-        Ok(())
-    }
+    loader::get()?;
+    spoken_with_driver().map(|_| ())
+}
+
+/// The version of the API to speak with the driver.
+fn spoken_with_driver() -> Result<ApiVersion, String> {
+    let mut newest = 0;
+    // SAFETY: the driver writes one u32, which `newest` is.
+    unsafe { NvEncodeAPIGetMaxSupportedVersion(&mut newest) }
+        .result_without_string()
+        .map_err(|error| format!("the NVIDIA driver doesn't say which encode API it speaks: {error}"))?;
+    ApiVersion::for_driver(newest).ok_or_else(|| {
+        format!(
+            "the NVIDIA driver speaks version {}.{} of the encode API, and 12.1 is the oldest supported",
+            newest >> 4,
+            newest & 0xf
+        )
+    })
 }
 
 /// Opens `libnvidia-encode` at runtime and exposes its two exported entry
@@ -252,6 +260,8 @@ type LookaheadPicture =
 #[allow(dead_code, missing_docs)]
 #[derive(Debug, Clone)]
 pub struct EncodeAPI {
+    /// The version of the API spoken with the driver.
+    pub version: ApiVersion,
     #[doc(alias = "NvEncOpenEncodeSession")]
     pub open_encode_session: OpenEncodeSession,
     #[doc(alias = "NvEncOpenEncodeSessionEx")]
@@ -338,38 +348,23 @@ pub struct EncodeAPI {
     pub lookahead_picture: LookaheadPicture,
 }
 
-fn assert_versions_match(max_supported_version: u32) {
-    let major_version = max_supported_version >> 4;
-    let minor_version = max_supported_version & 0b1111;
-    assert!(
-        (major_version, minor_version) >= (NVENCAPI_MAJOR_VERSION, NVENCAPI_MINOR_VERSION),
-        "The maximum supported version should be greater or equal than the header version."
-    );
-}
-
 impl EncodeAPI {
     fn new() -> Self {
         const MSG: &str = "The API instance should populate the whole function list.";
 
-        // Check that the driver max supported version matches the version
-        // from the header files. If they do not match, the bindings should be updated.
-        let mut version = 0;
-        unsafe { NvEncodeAPIGetMaxSupportedVersion(&mut version) }
-            .result_without_string()
-            .expect("The pointer to the version should be valid.");
-        assert_versions_match(version);
+        // A driver refuses calls made for a newer version of the API than its own.
+        let version = spoken_with_driver().unwrap_or_else(|error| panic!("{error}"));
 
         // Create empty function buffer.
-        let mut function_list = NV_ENCODE_API_FUNCTION_LIST {
-            version: NV_ENCODE_API_FUNCTION_LIST_VER,
-            ..Default::default()
-        };
+        let mut function_list = NV_ENCODE_API_FUNCTION_LIST::default();
+        version.stamp(&mut function_list);
         // Create Encode API Instance (populate function buffer).
         unsafe { NvEncodeAPICreateInstance(&mut function_list) }
             .result_without_string()
             .expect("The pointer to the function list should be valid.");
 
         Self {
+            version,
             open_encode_session: function_list.nvEncOpenEncodeSession.expect(MSG),
             open_encode_session_ex: function_list.nvEncOpenEncodeSessionEx.expect(MSG),
             initialize_encoder: function_list.nvEncInitializeEncoder.expect(MSG),

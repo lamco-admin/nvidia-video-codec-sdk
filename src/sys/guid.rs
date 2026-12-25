@@ -232,3 +232,21 @@ pub const NV_ENC_PRESET_P7_GUID: GUID = GUID {
     Data3: 0x4c13,
     Data4: [0x93, 0x1b, 0x53, 0xe2, 0x83, 0xf5, 0x79, 0x74],
 };
+
+/// H.264 High 10 profile, from API 13.0 on.
+/// {8F0C337E-186C-48E9-A69D-7A8334089758}
+pub const NV_ENC_H264_PROFILE_HIGH_10_GUID: GUID = GUID {
+    Data1: 0x8f0c_337e,
+    Data2: 0x186c,
+    Data3: 0x48e9,
+    Data4: [0xa6, 0x9d, 0x7a, 0x83, 0x34, 0x08, 0x97, 0x58],
+};
+
+/// H.264 High 4:2:2 profile, from API 13.0 on.
+/// {FF3242E9-613C-4295-A1E8-2A7FE94D8133}
+pub const NV_ENC_H264_PROFILE_HIGH_422_GUID: GUID = GUID {
+    Data1: 0xff32_42e9,
+    Data2: 0x613c,
+    Data3: 0x4295,
+    Data4: [0xa1, 0xe8, 0x2a, 0x7f, 0xe9, 0x4d, 0x81, 0x33],
+};

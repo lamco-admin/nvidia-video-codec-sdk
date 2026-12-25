@@ -8,10 +8,11 @@ use std::{ffi::c_void, ptr, sync::Arc};
 
 use cudarc::driver::CudaContext;
 
-use super::{api::ENCODE_API, result::EncodeError, session::Session};
+use super::{
+    api::ENCODE_API, driver_version::Tailed, result::EncodeError, session::Session,
+};
 use crate::sys::nvEncodeAPI::{
     GUID,
-    NVENCAPI_VERSION,
     NV_ENC_BUFFER_FORMAT,
     NV_ENC_CONFIG,
     NV_ENC_CONFIG_VER,
@@ -93,12 +94,14 @@ impl Encoder {
         let mut session_params = NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS {
             version: NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS_VER,
             deviceType: NV_ENC_DEVICE_TYPE::NV_ENC_DEVICE_TYPE_CUDA,
-            apiVersion: NVENCAPI_VERSION,
+            apiVersion: ENCODE_API.version.word(),
             // Pass the CUDA Context as the device.
             // valid casting since CUcontext is a *mut
             device: cuda_ctx.cu_ctx().cast::<c_void>(),
             ..Default::default()
         };
+
+        ENCODE_API.version.stamp(&mut session_params);
 
         if let err @ Err(_) =
             unsafe { (ENCODE_API.open_encode_session_ex)(&mut session_params, &mut encoder) }
@@ -393,6 +396,8 @@ impl Encoder {
             },
             ..Default::default()
         };
+        ENCODE_API.version.stamp(&mut preset_config);
+        ENCODE_API.version.stamp(&mut preset_config.presetCfg);
         unsafe {
             (ENCODE_API.get_encode_preset_config_ex)(
                 self.ptr,
@@ -453,7 +458,10 @@ impl Encoder {
         let initialize_params = &mut initialize_params.param;
         let width = initialize_params.encodeWidth;
         let height = initialize_params.encodeHeight;
-        unsafe { (ENCODE_API.initialize_encoder)(self.ptr, initialize_params) }.result(&self)?;
+        // SAFETY: `EncoderInitParams` borrows its configuration mutably for as long as it lives.
+        unsafe { stamp_initialize_params(initialize_params) };
+        let mut tailed = Tailed::new(*initialize_params);
+        unsafe { (ENCODE_API.initialize_encoder)(self.ptr, tailed.as_mut_ptr()) }.result(&self)?;
         Ok(Session {
             encoder: self,
             width,
@@ -461,6 +469,18 @@ impl Encoder {
             buffer_format,
             encode_guid: initialize_params.encodeGUID,
         })
+    }
+}
+
+/// Writes the driver's API version into the parameters and into the configuration they point at.
+///
+/// # Safety
+///
+/// `encodeConfig` must be null or point at a configuration nothing else borrows.
+pub(super) unsafe fn stamp_initialize_params(params: &mut NV_ENC_INITIALIZE_PARAMS) {
+    ENCODE_API.version.stamp(params);
+    if let Some(config) = params.encodeConfig.as_mut() {
+        ENCODE_API.version.stamp(config);
     }
 }
 

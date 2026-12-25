@@ -4,7 +4,9 @@ use std::{ffi::c_void, ptr};
 
 use cudarc::driver::{DevicePtr, MappedBuffer};
 
-use super::{api::ENCODE_API, encoder::Encoder, result::EncodeError, session::Session};
+use super::{
+    api::ENCODE_API, driver_version::Tailed, encoder::Encoder, result::EncodeError, session::Session,
+};
 use crate::sys::nvEncodeAPI::{
     NV_ENC_BUFFER_FORMAT,
     NV_ENC_CREATE_BITSTREAM_BUFFER,
@@ -101,6 +103,7 @@ impl Session {
             inputBuffer: ptr::null_mut(),
             ..Default::default()
         };
+        ENCODE_API.version.stamp(&mut create_input_buffer_params);
         unsafe {
             (ENCODE_API.create_input_buffer)(self.encoder.ptr, &mut create_input_buffer_params)
         }
@@ -168,6 +171,7 @@ impl Session {
             bitstreamBuffer: ptr::null_mut(),
             ..Default::default()
         };
+        ENCODE_API.version.stamp(&mut create_bitstream_buffer_params);
         unsafe {
             (ENCODE_API.create_bitstream_buffer)(
                 self.encoder.ptr,
@@ -238,6 +242,7 @@ impl Session {
             self.buffer_format,
         )
         .pitch(pitch);
+        ENCODE_API.version.stamp(&mut register_resource_params);
         unsafe { (ENCODE_API.register_resource)(self.encoder.ptr, &mut register_resource_params) }
             .result(&self.encoder)?;
         let registered_resource = register_resource_params.registeredResource;
@@ -250,6 +255,7 @@ impl Session {
             mappedBufferFmt: NV_ENC_BUFFER_FORMAT::NV_ENC_BUFFER_FORMAT_UNDEFINED,
             ..Default::default()
         };
+        ENCODE_API.version.stamp(&mut map_input_resource_params);
         unsafe {
             (ENCODE_API.map_input_resource)(self.encoder.ptr, &mut map_input_resource_params)
         }
@@ -372,6 +378,7 @@ impl<'a> Buffer<'a> {
         if !wait {
             lock_input_buffer_params.set_doNotWait(1);
         }
+        ENCODE_API.version.stamp(&mut lock_input_buffer_params);
         unsafe { (ENCODE_API.lock_input_buffer)(self.encoder.ptr, &mut lock_input_buffer_params) }
             .result(self.encoder)?;
 
@@ -504,8 +511,11 @@ impl Bitstream<'_> {
         if !wait {
             lock_bitstream_buffer_params.set_doNotWait(1);
         }
-        unsafe { (ENCODE_API.lock_bitstream)(self.encoder.ptr, &mut lock_bitstream_buffer_params) }
+        ENCODE_API.version.stamp(&mut lock_bitstream_buffer_params);
+        let mut tailed = Tailed::new(lock_bitstream_buffer_params);
+        unsafe { (ENCODE_API.lock_bitstream)(self.encoder.ptr, tailed.as_mut_ptr()) }
             .result(self.encoder)?;
+        let lock_bitstream_buffer_params = tailed.structure;
 
         // Get data.
         let data_ptr = lock_bitstream_buffer_params.bitstreamBufferPtr;
